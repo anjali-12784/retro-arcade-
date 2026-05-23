@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>WORD BLITZ — Retro Word Game</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #020408;
+      --crt: rgba(0, 255, 102, 1);
+      --crt-dim: rgba(0, 255, 102, 0.5);
+      --crt-faint: rgba(0, 255, 102, 0.08);
+      --amber: #ffb800;
+      --red: #ff3860;
+      --blue: #00cfff;
+      --white: #e8ffe8;
+      --surface: #050e08;
+      --border: rgba(0,255,102,0.25);
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--crt);
+      font-family: 'Press Start 2P', monospace;
+      overflow-x: hidden;
+    }
+
+    /* CRT scanlines overlay */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 999; pointer-events: none;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.08) 2px,
+        rgba(0,0,0,0.08) 4px
+      );
+    }
+
+    /* CRT flicker */
+    body::after {
+      content: '';
+      position: fixed; inset: 0; z-index: 998; pointer-events: none;
+      background: radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,0.4) 100%);
+      animation: flicker 8s infinite;
+    }
+
+    @keyframes flicker {
+      0%,100%{opacity:1} 92%{opacity:1} 93%{opacity:0.85} 94%{opacity:1} 96%{opacity:0.9} 97%{opacity:1}
+    }
+
+    /* ─── LAYOUT ─── */
+    .container {
+      max-width: 680px; margin: 0 auto; padding: 20px 16px 60px;
+      display: flex; flex-direction: column; align-items: center; gap: 0;
+    }
+
+    /* ─── HEADER ─── */
+    .logo {
+      text-align: center; padding: 32px 0 8px;
+      animation: glowPulse 3s ease-in-out infinite;
+    }
+    .logo-main {
+      font-size: clamp(1.6rem, 6vw, 2.8rem);
+      color: var(--crt);
+      text-shadow: 0 0 10px var(--crt), 0 0 30px var(--crt-dim), 0 0 60px rgba(0,255,102,0.2);
+      letter-spacing: 0.1em;
+    }
+    .logo-sub {
+      font-size: 0.45rem; color: var(--crt-dim); margin-top: 10px;
+      letter-spacing: 0.3em;
+    }
+
+    @keyframes glowPulse {
+      0%,100%{ text-shadow: 0 0 10px var(--crt), 0 0 30px var(--crt-dim); }
+      50%    { text-shadow: 0 0 20px var(--crt), 0 0 60px var(--crt-dim), 0 0 100px rgba(0,255,102,0.15); }
+    }
+
+    /* ─── SCORE BAR ─── */
+    .hud {
+      display: flex; justify-content: space-between; width: 100%;
+      border: 1px solid var(--border); padding: 12px 20px;
+      background: var(--surface); margin: 24px 0 0;
+      font-size: 0.5rem; letter-spacing: 0.08em;
+    }
+    .hud-item { display: flex; flex-direction: column; gap: 6px; }
+    .hud-label { color: var(--crt-dim); }
+    .hud-val { color: var(--amber); font-size: 0.7rem; }
+    .hud-val.lives { color: var(--red); letter-spacing: 0.15em; }
+
+    /* ─── TIMER BAR ─── */
+    .timer-wrap {
+      width: 100%; height: 6px;
+      background: rgba(0,255,102,0.1); border: 1px solid var(--border);
+      margin-top: 8px; overflow: hidden;
+    }
+    .timer-bar {
+      height: 100%; background: var(--crt);
+      transition: width 1s linear, background 0.3s;
+      box-shadow: 0 0 8px var(--crt);
+    }
+    .timer-bar.danger { background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+    /* ─── GAME PANEL ─── */
+    .panel {
+      width: 100%; border: 1px solid var(--border); background: var(--surface);
+      padding: 32px 24px 28px; margin-top: 8px; text-align: center;
+      position: relative;
+    }
+    .panel::before {
+      content: 'LEVEL ' attr(data-level);
+      position: absolute; top: -10px; left: 20px;
+      background: var(--bg); padding: 0 8px;
+      font-size: 0.45rem; color: var(--crt-dim); letter-spacing: 0.2em;
+    }
+
+    /* Category badge */
+    .category {
+      font-size: 0.38rem; letter-spacing: 0.25em; color: var(--blue);
+      margin-bottom: 20px; opacity: 0.8;
+    }
+
+    /* Hint */
+    .hint {
+      font-size: 0.42rem; color: var(--crt-dim); margin-bottom: 18px;
+      min-height: 1.2em; letter-spacing: 0.05em;
+      font-family: 'Share Tech Mono', monospace;
+    }
+
+    /* ─── SCRAMBLED LETTERS ─── */
+    .scrambled {
+      display: flex; justify-content: center; flex-wrap: wrap;
+      gap: 8px; margin: 4px 0 28px;
+    }
+    .letter-tile {
+      width: 44px; height: 52px;
+      border: 2px solid var(--crt-dim);
+      background: rgba(0,255,102,0.05);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1rem; cursor: pointer;
+      transition: all 0.12s;
+      user-select: none; position: relative;
+    }
+    .letter-tile:hover:not(.used) {
+      border-color: var(--crt); background: rgba(0,255,102,0.12);
+      box-shadow: 0 0 12px rgba(0,255,102,0.3);
+      transform: translateY(-3px);
+    }
+    .letter-tile.used {
+      opacity: 0.18; cursor: default; transform: none;
+    }
+    .letter-tile.shake {
+      animation: shake 0.35s ease;
+    }
+    @keyframes shake {
+      0%,100%{transform:translateX(0)} 20%{transform:translateX(-5px)} 60%{transform:translateX(5px)} 80%{transform:translateX(-3px)}
+    }
+
+    /* ─── ANSWER SLOTS ─── */
+    .answer-slots {
+      display: flex; justify-content: center; flex-wrap: wrap;
+      gap: 8px; margin-bottom: 24px; min-height: 58px;
+    }
+    .answer-slot {
+      width: 44px; height: 52px;
+      border-bottom: 3px solid var(--crt-dim);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1rem; cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .answer-slot:hover { border-color: var(--crt); }
+    .answer-slot.filled { border-color: var(--crt); color: var(--crt); }
+    .answer-slot.correct {
+      border-color: var(--crt); color: var(--crt);
+      animation: popIn 0.25s ease;
+      text-shadow: 0 0 8px var(--crt);
+    }
+    .answer-slot.wrong {
+      border-color: var(--red); color: var(--red);
+      animation: shake 0.35s ease;
+    }
+    @keyframes popIn { 0%{transform:scale(0.7)} 70%{transform:scale(1.1)} 100%{transform:scale(1)} }
+
+    /* ─── BUTTONS ─── */
+    .btn-row { display: flex; gap: 10px; justify-content: center; margin-top: 4px; }
+
+    .btn {
+      font-family: 'Press Start 2P', monospace;
+      padding: 10px 18px; font-size: 0.45rem; letter-spacing: 0.08em;
+      cursor: pointer; border: 2px solid; transition: all 0.12s;
+      background: transparent;
+    }
+    .btn-submit {
+      border-color: var(--crt); color: var(--crt);
+      box-shadow: 0 0 8px rgba(0,255,102,0.2);
+    }
+    .btn-submit:hover { background: var(--crt); color: var(--bg); box-shadow: 0 0 20px rgba(0,255,102,0.5); }
+    .btn-submit:disabled { opacity: 0.3; cursor: not-allowed; }
+    .btn-clear { border-color: var(--crt-dim); color: var(--crt-dim); }
+    .btn-clear:hover { border-color: var(--crt); color: var(--crt); }
+    .btn-skip { border-color: rgba(255,184,0,0.4); color: var(--amber); font-size: 0.38rem; }
+    .btn-skip:hover { background: rgba(255,184,0,0.1); }
+
+    /* ─── FEEDBACK ─── */
+    .feedback {
+      margin-top: 16px; min-height: 1.5em; text-align: center;
+      font-size: 0.5rem; letter-spacing: 0.1em;
+      transition: all 0.2s;
+    }
+    .feedback.correct { color: var(--crt); text-shadow: 0 0 8px var(--crt); }
+    .feedback.wrong { color: var(--red); }
+    .feedback.info { color: var(--amber); }
+
+    /* ─── SCREEN: START / GAMEOVER / WIN ─── */
+    .screen {
+      width: 100%; border: 1px solid var(--border); background: var(--surface);
+      padding: 40px 28px; text-align: center; margin-top: 8px;
+      display: flex; flex-direction: column; align-items: center; gap: 20px;
+    }
+    .screen h2 { font-size: clamp(0.7rem, 3vw, 1rem); letter-spacing: 0.1em; }
+    .screen h2.red { color: var(--red); text-shadow: 0 0 15px rgba(255,56,96,0.5); }
+    .screen h2.amber { color: var(--amber); text-shadow: 0 0 15px rgba(255,184,0,0.5); }
+    .screen p { font-size: 0.42rem; color: var(--crt-dim); line-height: 2; letter-spacing: 0.05em; font-family: 'Share Tech Mono', monospace; }
+    .screen .big-score { font-size: 1.4rem; color: var(--amber); }
+
+    .blink { animation: blink 1s step-end infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+    .btn-start {
+      border-color: var(--crt); color: var(--crt); font-size: 0.55rem;
+      padding: 14px 28px; letter-spacing: 0.12em;
+      box-shadow: 0 0 20px rgba(0,255,102,0.2);
+    }
+    .btn-start:hover { background: var(--crt); color: var(--bg); box-shadow: 0 0 40px rgba(0,255,102,0.5); }
+
+    /* ─── WORD LIST (solved) ─── */
+    .solved-row {
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+      margin-top: 16px;
+    }
+    .solved-chip {
+      border: 1px solid rgba(0,255,102,0.25); padding: 4px 10px;
+      font-size: 0.38rem; color: var(--crt-dim); letter-spacing: 0.1em;
+      font-family: 'Share Tech Mono', monospace;
+    }
+    .solved-chip.correct { border-color: var(--crt-dim); color: var(--crt); }
+    .solved-chip.skipped { border-color: rgba(255,184,0,0.3); color: rgba(255,184,0,0.5); }
+
+    /* ─── STARS ─── */
+    .stars { font-size: 1.2rem; letter-spacing: 0.2em; }
+
+    /* ─── MARQUEE ─── */
+    .marquee-wrap {
+      width: 100%; overflow: hidden; border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border); padding: 8px 0; margin-top: 28px;
+      background: var(--surface);
+    }
+    .marquee {
+      display: inline-block; white-space: nowrap;
+      animation: marquee 18s linear infinite;
+      font-size: 0.38rem; color: var(--crt-dim); letter-spacing: 0.2em;
+    }
+    @keyframes marquee { from{transform:translateX(100vw)} to{transform:translateX(-100%)} }
+
+    /* ─── HIDDEN ─── */
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- LOGO -->
+  <div class="logo">
+    <div class="logo-main">WORD BLITZ</div>
+    <div class="logo-sub">▸ UNSCRAMBLE · SCORE · SURVIVE ◂</div>
+  </div>
+
+  <!-- HUD -->
+  <div class="hud" id="hud">
+    <div class="hud-item">
+      <span class="hud-label">SCORE</span>
+      <span class="hud-val" id="hudScore">000000</span>
+    </div>
+    <div class="hud-item" style="text-align:center">
+      <span class="hud-label">WORD</span>
+      <span class="hud-val" id="hudWord">1/10</span>
+    </div>
+    <div class="hud-item" style="text-align:right">
+      <span class="hud-label">LIVES</span>
+      <span class="hud-val lives" id="hudLives">♥ ♥ ♥</span>
+    </div>
+  </div>
+  <div class="timer-wrap" id="timerWrap"><div class="timer-bar" id="timerBar"></div></div>
+
+  <!-- START SCREEN -->
+  <div class="screen" id="startScreen">
+    <h2 class="amber">INSERT COIN</h2>
+    <p>
+      Unscramble 10 words before time runs out.<br>
+      Each correct word = POINTS + TIME BONUS.<br>
+      3 lives. Skip costs 1 life. GO!
+    </p>
+    <button class="btn btn-start blink" onclick="startGame()">▶ PRESS START</button>
+  </div>
+
+  <!-- GAME PANEL -->
+  <div class="panel hidden" id="gamePanel" data-level="1">
+    <div class="category" id="category">CATEGORY</div>
+    <div class="hint" id="hint">Hint loads here</div>
+    <div class="scrambled" id="scrambled"></div>
+    <div class="answer-slots" id="answerSlots"></div>
+    <div class="btn-row">
+      <button class="btn btn-submit" id="submitBtn" onclick="submitAnswer()" disabled>CHECK</button>
+      <button class="btn btn-clear" onclick="clearAnswer()">CLEAR</button>
+      <button class="btn btn-skip" onclick="skipWord()">SKIP (-♥)</button>
+    </div>
+    <div class="feedback" id="feedback"></div>
+  </div>
+
+  <!-- GAME OVER -->
+  <div class="screen hidden" id="gameOverScreen">
+    <h2 class="red">GAME OVER</h2>
+    <div class="big-score" id="finalScore">0</div>
+    <p id="goMsg">Better luck next time, player.</p>
+    <div class="solved-row" id="goSolvedRow"></div>
+    <button class="btn btn-start" onclick="startGame()">↺ TRY AGAIN</button>
+  </div>
+
+  <!-- WIN SCREEN -->
+  <div class="screen hidden" id="winScreen">
+    <h2 class="amber">YOU WIN!</h2>
+    <div class="stars" id="winStars">★★★</div>
+    <div class="big-score" id="winScore">0</div>
+    <p id="winMsg">Excellent vocabulary, player!</p>
+    <div class="solved-row" id="winSolvedRow"></div>
+    <button class="btn btn-start" onclick="startGame()">▶ PLAY AGAIN</button>
+  </div>
+
+  <!-- MARQUEE -->
+  <div class="marquee-wrap">
+    <div class="marquee">◈ WORD BLITZ ◈ HACKFEST 2025 ◈ UNSCRAMBLE TO WIN ◈ HIGH SCORES AWAIT ◈ GOOD LUCK PLAYER ◈ WORD BLITZ ◈ HACKFEST 2025 ◈</div>
+  </div>
+
+</div>
+
+<script>
+// ─── WORD BANK ───────────────────────────────────────────
+const WORDS = [
+  { word: 'KEYBOARD', category: 'TECH', hint: 'You type on this' },
+  { word: 'PYTHON',   category: 'PROGRAMMING', hint: 'Popular coding language (also a snake)' },
+  { word: 'BROWSER',  category: 'TECH', hint: 'Chrome, Firefox, Safari…' },
+  { word: 'HACKATHON',category: 'EVENTS', hint: 'A coding competition marathon' },
+  { word: 'GITHUB',   category: 'TECH', hint: 'Version control platform' },
+  { word: 'CLUSTER',  category: 'SCIENCE', hint: 'A group tightly packed together' },
+  { word: 'DRAGON',   category: 'FANTASY', hint: 'Fire-breathing mythical beast' },
+  { word: 'QUANTUM',  category: 'SCIENCE', hint: 'The physics of the very small' },
+  { word: 'ECLIPSE',  category: 'ASTRONOMY', hint: 'Moon blocks the sun' },
+  { word: 'PHANTOM',  category: 'MYSTERY', hint: 'A ghost or shadowy figure' },
+  { word: 'VOLTAGE',  category: 'PHYSICS', hint: 'Measured in Volts (V)' },
+  { word: 'MATRIX',   category: 'MATH', hint: 'A grid of numbers' },
+  { word: 'TROPHY',   category: 'SPORTS', hint: 'The winner takes this' },
+  { word: 'JUNGLE',   category: 'NATURE', hint: 'Dense tropical forest' },
+  { word: 'ROCKET',   category: 'SPACE', hint: 'How we reach orbit' },
+  { word: 'WIZARD',   category: 'FANTASY', hint: 'Casts spells, wears a hat' },
+  { word: 'FOSSIL',   category: 'SCIENCE', hint: 'Preserved ancient remains' },
+  { word: 'SIGNAL',   category: 'TECH', hint: 'Transmitted data or wave' },
+  { word: 'CANVAS',   category: 'ART', hint: 'Painters work on this' },
+  { word: 'VERTEX',   category: 'MATH', hint: 'Corner point of a shape' },
+];
+
+// ─── STATE ───────────────────────────────────────────────
+let state = {};
+
+function initState() {
+  const pool = shuffle([...WORDS]).slice(0, 10);
+  state = {
+    words: pool,
+    index: 0,
+    score: 0,
+    lives: 3,
+    timeLeft: 20,
+    timer: null,
+    chosen: [],       // indices into scrambledLetters
+    scrambledLetters: [],
+    results: [],      // {word, status: 'correct'|'skipped'}
+    active: false,
+  };
+}
+
+// ─── UTILS ───────────────────────────────────────────────
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function scramble(word) {
+  let arr = word.split('');
+  do { shuffle(arr); } while (arr.join('') === word);
+  return arr;
+}
+
+function pad(n, len = 6) { return String(n).padStart(len, '0'); }
+
+// ─── HUD ─────────────────────────────────────────────────
+function updateHUD() {
+  document.getElementById('hudScore').textContent = pad(state.score);
+  document.getElementById('hudWord').textContent  = `${state.index + 1}/10`;
+  const hearts = '♥ '.repeat(state.lives).trim() || '✕';
+  document.getElementById('hudLives').textContent = hearts;
+}
+
+function updateTimer() {
+  const pct = (state.timeLeft / 20) * 100;
+  const bar = document.getElementById('timerBar');
+  bar.style.width = pct + '%';
+  bar.classList.toggle('danger', state.timeLeft <= 6);
+}
+
+// ─── SCREENS ─────────────────────────────────────────────
+function showScreen(id) {
+  ['startScreen','gamePanel','gameOverScreen','winScreen'].forEach(s => {
+    document.getElementById(s).classList.add('hidden');
+  });
+  document.getElementById(id).classList.remove('hidden');
+}
+
+// ─── GAME FLOW ───────────────────────────────────────────
+function startGame() {
+  initState();
+  updateHUD();
+  showScreen('gamePanel');
+  loadWord();
+}
+
+function loadWord() {
+  const entry = state.words[state.index];
+  clearInterval(state.timer);
+
+  // Update level marker
+  document.getElementById('gamePanel').dataset.level = state.index + 1;
+  document.getElementById('category').textContent = '[ ' + entry.category + ' ]';
+  document.getElementById('hint').textContent = '> ' + entry.hint;
+
+  // Scramble
+  state.scrambledLetters = scramble(entry.word);
+  state.chosen = [];
+  renderScrambled();
+  renderSlots();
+  clearFeedback();
+  updateHUD();
+
+  // Timer
+  state.timeLeft = 20;
+  updateTimer();
+  state.timer = setInterval(() => {
+    state.timeLeft--;
+    updateTimer();
+    if (state.timeLeft <= 0) {
+      clearInterval(state.timer);
+      timeOut();
+    }
+  }, 1000);
+}
+
+function renderScrambled() {
+  const el = document.getElementById('scrambled');
+  el.innerHTML = '';
+  state.scrambledLetters.forEach((ch, i) => {
+    const tile = document.createElement('div');
+    tile.className = 'letter-tile' + (state.chosen.includes(i) ? ' used' : '');
+    tile.textContent = ch;
+    tile.onclick = () => pickLetter(i);
+    el.appendChild(tile);
+  });
+}
+
+function renderSlots() {
+  const el = document.getElementById('answerSlots');
+  const wordLen = state.words[state.index].word.length;
+  el.innerHTML = '';
+  for (let i = 0; i < wordLen; i++) {
+    const slot = document.createElement('div');
+    const ci = state.chosen[i];
+    slot.className = 'answer-slot' + (ci !== undefined ? ' filled' : '');
+    slot.textContent = ci !== undefined ? state.scrambledLetters[ci] : '';
+    slot.onclick = () => removeLetter(i);
+    el.appendChild(slot);
+  }
+  document.getElementById('submitBtn').disabled = state.chosen.length !== wordLen;
+}
+
+function pickLetter(idx) {
+  if (state.chosen.includes(idx)) return;
+  const wordLen = state.words[state.index].word.length;
+  if (state.chosen.length >= wordLen) return;
+  state.chosen.push(idx);
+  renderScrambled();
+  renderSlots();
+}
+
+function removeLetter(slotIdx) {
+  if (state.chosen[slotIdx] === undefined) return;
+  state.chosen.splice(slotIdx, 1);
+  renderScrambled();
+  renderSlots();
+}
+
+function clearAnswer() {
+  state.chosen = [];
+  renderScrambled();
+  renderSlots();
+  clearFeedback();
+}
+
+function clearFeedback() {
+  const f = document.getElementById('feedback');
+  f.textContent = '';
+  f.className = 'feedback';
+}
+
+function setFeedback(msg, type) {
+  const f = document.getElementById('feedback');
+  f.textContent = msg;
+  f.className = 'feedback ' + type;
+}
+
+// ─── SUBMIT ──────────────────────────────────────────────
+function submitAnswer() {
+  const answer = state.chosen.map(i => state.scrambledLetters[i]).join('');
+  const correct = state.words[state.index].word;
+
+  if (answer === correct) {
+    // CORRECT
+    const timeBonus = state.timeLeft * 10;
+    const points = 100 + timeBonus;
+    state.score += points;
+    setFeedback(`✓ CORRECT! +${points} PTS (${timeBonus} TIME BONUS)`, 'correct');
+
+    // flash slots green
+    document.querySelectorAll('.answer-slot').forEach(s => {
+      s.classList.add('correct');
+    });
+
+    state.results.push({ word: correct, status: 'correct' });
+    clearInterval(state.timer);
+    setTimeout(() => nextWord(), 1100);
+
+  } else {
+    // WRONG
+    setFeedback('✗ TRY AGAIN!', 'wrong');
+    document.querySelectorAll('.answer-slot').forEach(s => s.classList.add('wrong'));
+    document.querySelectorAll('.letter-tile').forEach(t => t.classList.add('shake'));
+    setTimeout(() => {
+      document.querySelectorAll('.answer-slot').forEach(s => s.classList.remove('wrong'));
+      document.querySelectorAll('.letter-tile').forEach(t => t.classList.remove('shake'));
+    }, 400);
+  }
+}
+
+function timeOut() {
+  setFeedback('✗ TIME OUT!', 'wrong');
+  state.lives--;
+  state.results.push({ word: state.words[state.index].word, status: 'skipped' });
+  updateHUD();
+  setTimeout(() => nextWord(), 800);
+}
+
+function skipWord() {
+  if (state.lives <= 0) return;
+  clearInterval(state.timer);
+  state.lives--;
+  setFeedback(`SKIPPED — answer was ${state.words[state.index].word}`, 'info');
+  state.results.push({ word: state.words[state.index].word, status: 'skipped' });
+  updateHUD();
+  setTimeout(() => nextWord(), 1000);
+}
+
+function nextWord() {
+  if (state.lives <= 0) { endGame(false); return; }
+  state.index++;
+  if (state.index >= state.words.length) { endGame(true); return; }
+  loadWord();
+}
+
+// ─── END ─────────────────────────────────────────────────
+function endGame(won) {
+  clearInterval(state.timer);
+  const correct = state.results.filter(r => r.status === 'correct').length;
+  const stars = correct >= 9 ? '★★★' : correct >= 7 ? '★★☆' : correct >= 5 ? '★☆☆' : '☆☆☆';
+
+  const solvedHTML = state.results.map(r =>
+    `<span class="solved-chip ${r.status}">${r.word}</span>`
+  ).join('');
+
+  if (won) {
+    document.getElementById('winScore').textContent = pad(state.score);
+    document.getElementById('winStars').textContent = stars;
+    document.getElementById('winMsg').textContent =
+      correct === 10 ? 'PERFECT SCORE! Legendary vocabulary!' :
+      correct >= 7   ? 'Great job, word master!' : 'Not bad, keep practicing!';
+    document.getElementById('winSolvedRow').innerHTML = solvedHTML;
+    showScreen('winScreen');
+  } else {
+    document.getElementById('finalScore').textContent = pad(state.score);
+    document.getElementById('goMsg').textContent =
+      `You got ${correct}/10 words. Score: ${pad(state.score)}`;
+    document.getElementById('goSolvedRow').innerHTML = solvedHTML;
+    showScreen('gameOverScreen');
+  }
+}
+
+// ─── KEYBOARD SUPPORT ────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (!state.active) return;
+  if (e.key === 'Enter') { if (!document.getElementById('submitBtn').disabled) submitAnswer(); }
+  if (e.key === 'Escape' || e.key === 'Backspace') clearAnswer();
+});
+
+// Init
+initState();
+</script>
+</body>
+</html>
